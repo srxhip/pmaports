@@ -1,0 +1,19 @@
+#!/bin/sh
+
+# Warn if upgrading from a version that hard-coded the kernel
+ver_old=$1
+if [ "$(apk version -t "$ver_old" '22-r0')" = '<' ]; then
+  printf "WARNING:\n"
+  printf "The kernel for this device has been moved into a subpackage.\n"
+  printf "To continue using this device, DO NOT REBOOT before running the\n"
+  printf "following commands:\n"
+  printf "\n"
+  printf "sudo apk add device-lenovo-21bx-kernel-stable\n"
+  printf "sudo mkinitfs\n"
+  printf "sudo apk fix\n"
+  printf "\n"
+  printf "If anything goes wrong, report it to\n"
+  printf "https://gitlab.postmarketos.org/postmarketOS/pmaports/-/work_items\n"
+  printf "or in the main Matrix/IRC room:\n"
+  printf "https://wiki.postmarketos.org/wiki/Matrix_and_IRC\n"
+fi
