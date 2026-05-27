@@ -3,7 +3,7 @@ maintainer="Robert Mader <robert.mader@collabora.com>"
 pkgname=libcamera
 _pkgver=0.7.1
 pkgver=9999$_pkgver
-pkgrel=0
+pkgrel=1
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="all"
@@ -42,6 +42,7 @@ subpackages="
 	$pkgname-gstreamer
 	$pkgname-v4l2
 	$pkgname-tools
+	py3-$pkgname-pyc:pyc
 	py3-$pkgname:py3
 	"
 _tuning_files="
@@ -55,9 +56,17 @@ _tuning_files="
 	s5kjn1.yaml
 	"
 source="https://gitlab.freedesktop.org/camera/libcamera/-/archive/v$_pkgver/libcamera-v$_pkgver.tar.gz
-	0001-libcamera-simple-Enable-softISP-for-the-Pinephone.patch
-	0002-libcamera-simple-Skip-hwISP-formats-if-swISP-is-acti.patch
-	0003-RFC-egl-Implement-DMABuf-import-for-input-buffers.patch
+	0001-debayer_egl-Include-stats-computation-into-benchmark.patch
+	0002-debayer_egl-Sync-output-buffers-after-processing-sta.patch
+	0003-egl-Add-GL-format-parameter-to-eGLImage-constructor.patch
+	0004-egl-Remove-some-parameters-from-createTexture2D.patch
+	0005-egl-eGLImage-Add-flag-to-remember-dmabuf-import-fail.patch
+	0006-libcamera-swstats_cpu-Take-MappedFrameBuffer-in-proc.patch
+	0007-debayer_egl-Implement-dmabuf-import-for-input-buffer.patch
+	0008-libcamera-software_isp-debayer_egl-Demote-unsupporte.patch
+	0009-libcamera-simple-Enable-softISP-for-the-Pinephone.patch
+	0010-libcamera-simple-Skip-hwISP-formats-if-swISP-is-acti.patch
+	0011-software_isp-Request-input-buffer-alignment-of-256-b.patch
 	qcam.desktop
 	$_tuning_files
 	"
@@ -171,9 +180,17 @@ py3() {
 
 sha512sums="
 0e886021a3bbd668184b581248b9d89a8e909360a7f138237a2c03b41b477cb255bd6daf4932fdebf86c3410b4deccc4c5db93264ed0c6c9969076cdbae8a77b  libcamera-v0.7.1.tar.gz
-aa24b1caab3d0e6bca413ff149aafa5233ba8141c2585b1b55c655759dd663612091222135ec5add402e60bf53d58c307f3f3127385efaa11b6cef866e03906e  0001-libcamera-simple-Enable-softISP-for-the-Pinephone.patch
-cd1559a70dabe8711bb2cc1a8c6dca114e9f5b83088000935845ad90e5d109e2b215f0810f709f5bf00dd76be76e937bad4db49a1c6662135ec1704809a9a62b  0002-libcamera-simple-Skip-hwISP-formats-if-swISP-is-acti.patch
-6bca235e430e7392f68c94742d1bc1cd19cffe12ac03c8890ffa27b756972df67f5a408f4c806149a6b4f52827881a73d14d7f6a00bab9d4692f5eb9b06478a5  0003-RFC-egl-Implement-DMABuf-import-for-input-buffers.patch
+0e03323a2f94106a2c518f66672204e24e6a89921fb5a89349cb9c9552fdc57e61000be4d35af8f17007c46c3f922ccafd65aa6bd93a68458e9e7558fc69868c  0001-debayer_egl-Include-stats-computation-into-benchmark.patch
+46bde1f67230f694a0cf92fb5cd01c93c814dcbd1795eb8ac53e0933986562bd453361c82ea3aaf9749a858fe640318efeaf1efafd6cc55b393254eb82ce5a32  0002-debayer_egl-Sync-output-buffers-after-processing-sta.patch
+f1423e4af1f924d0a7c347c6379bb870a4a8104ca7aac55b6b6042782ad1cee51abe31a32b5dc2640ebb0cf4b07d7748a40ca8421ed7011b542f643762f7f885  0003-egl-Add-GL-format-parameter-to-eGLImage-constructor.patch
+cd3e7da2eb298fdbea0fad9ab0c2f29b4187ff33d819c0da0cd18412fb9b112042041b9018286426ad0b0251a9c3cc0730e95eafd12906c80801216757f2d65b  0004-egl-Remove-some-parameters-from-createTexture2D.patch
+ae3ad88424837a7c93686b98520d3ef25fea2e9760574be3f09b745c3b3005bb801d1252cd1a90167e806a2a51ee6726d76b6d88bdebd0bf85176d83934da891  0005-egl-eGLImage-Add-flag-to-remember-dmabuf-import-fail.patch
+342803d2512bba25ab6500d049b2f7e83457aee69f6ee2e950a74361218167cdb51385639e46c2ec53b25293e443406d286f1b3b72f52da1c186e5ef1acc0caa  0006-libcamera-swstats_cpu-Take-MappedFrameBuffer-in-proc.patch
+9c67705abdf45f6e716ceb87bdf11fefe12428f33861530cbf82bed581edb54f845c52c20c4ad8f3d22afba7cd68738b1834ea3308a9bb38d0162fda7921ee66  0007-debayer_egl-Implement-dmabuf-import-for-input-buffer.patch
+8b65e2edc5e9a0ad1974a3754578c3943010fcd11c66c3a6c319f827a7af31d5d782665b86099d1560066c374c391b1c7aa2b569ba4a9138d7ecf2ab620cc189  0008-libcamera-software_isp-debayer_egl-Demote-unsupporte.patch
+2db45c6f047ddc7a9b9d3a4a282c1e06a8daf0294a9844ae98389e968c8099bf31a61520b1ca01027b26653701394fb83bb25eac3a7269af439457ca2c63ea56  0009-libcamera-simple-Enable-softISP-for-the-Pinephone.patch
+754468dc3e87058b5ae2237f7bb61e4335215f548899ab2778ac379385fb1b27e51eb763a6f5dbc6c85bd5e0fd725512a991c8c34b66df7ab8381ce83243f666  0010-libcamera-simple-Skip-hwISP-formats-if-swISP-is-acti.patch
+6d7e7bb6b5d596db5cb3be75edce4c2eebec5a643665086070416d4b6a51e0a88018a3bda2a8aa564f0b04045424237b411e7119b68ea2f3e3ec92c8efb87037  0011-software_isp-Request-input-buffer-alignment-of-256-b.patch
 22167a4eceb6d1b40b0b7c45fdf116c71684f5340de7f767535cb8e160ad9d2ae0f00cb3d461f73a344520a48a4641cf46226841d78bee06bfbfd2a91337f754  qcam.desktop
 2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  hi846.yaml
 2ee566653b17d565d2c0de67cbe6ebad25df5aac6051cad78e6bae52016fa2ca0247e964d735ac776b3e0bd447ead9c4fcb26cd7629228cdba3ceb91b46f378f  imx355.yaml
