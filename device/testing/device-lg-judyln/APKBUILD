@@ -3,7 +3,7 @@
 maintainer="Newbyte <newbie13xd@gmail.com>"
 pkgname=device-lg-judyln
 pkgdesc="LG G7 ThinQ"
-pkgver=12
+pkgver=13
 pkgrel=0
 url="https://postmarketos.org"
 license="MIT"
@@ -16,7 +16,6 @@ depends="
 	mkbootimg
 	postmarketos-base
 	soc-qcom
-	soc-qcom-pd-mapper
 	soc-qcom-qbootctl
 	systemd-boot
 "
