@@ -88,7 +88,7 @@ if [ "$IN_CI" != "true" ]; then
 	beebzzr &
 fi
 
-killall udevd syslogd 2>/dev/null
+killall udevd syslogd unudhpcd 2>/dev/null
 
 # Kill any getty shells that might be running
 for pid in $(pidof sh); do
@@ -101,6 +101,9 @@ done
 # switch_root does a mount --move , keeping stale filesystems like devtmpfs
 # with /dev/log in there.
 rm /dev/log 2>/dev/null || true
+
+# kill unudhpcd to allow rootfs to take over with service manager
+stop_unudhpcd
 
 # shellcheck disable=SC2093
 exec switch_root /sysroot "$init"
