@@ -1,0 +1,47 @@
+# Reference: https://postmarketos.org/uipkg
+maintainer="Ferass El Hafidi <funderscore@postmarketos.org>"
+pkgname=postmarketos-ui-windowmaker
+pkgver=1
+pkgrel=0
+pkgdesc="(X11) Window manager inspired by the NeXTSTEP user interface (stylus recommended)"
+url="https://www.windowmaker.org/"
+arch="noarch"
+license="GPL-3.0-or-later"
+depends="
+	dnsmasq
+	mesa-egl
+	postmarketos-artwork-wallpapers
+	postmarketos-base-ui
+	postmarketos-base-ui-audio
+	postmarketos-base-ui-networkmanager
+	tinydm
+	windowmaker
+	xorg-server
+	xterm
+	"
+install="$pkgname-openrc.post-install"
+source="postmarketOS.style"
+replaces="windowmaker"
+subpackages="$pkgname-openrc"
+options="!check"
+
+package() {
+	mkdir -p "$pkgdir"/usr/share/WindowMaker/Themes/
+
+	install -Dm644 "$srcdir"/postmarketOS.style \
+		-t "$pkgdir"/usr/share/WindowMaker/Themes
+}
+
+openrc() {
+	install_if="$pkgname=$pkgver-r$pkgrel"
+	depends="
+		openrc
+		networkmanager-openrc
+		tinydm-openrc
+		"
+
+	mkdir -p "$subpkgdir"
+}
+sha512sums="
+e7442110eac06c842dcd196bfc1bb5fcb653318fbd542cc23b81470de60bb324518ea3a2e99a499d232373da50659bc4991e3378dce7edecb7e61c6bfabcfb9a  postmarketOS.style
+"
