@@ -5,12 +5,19 @@
 # Make sure to upgrade systemd-stage0 at the same time! #
 #########################################################
 
+# This is also used by upstream systemd CI with mkosi.
+# On upstream mkosi build, the following environment variables may be set:
+# $_systemd_upstream              : set to 1,
+# $_meson_extra_configure_options : set to extra meson config options,
+# $_meson_builddir                : set to the path to the meson build directory ($BUILDDIR in mkosi scripts),
+# $_upstream_srcdir               : set to the path to the upstream systemd source directory ($SRCDIR in mkosi scripts),
+
 maintainer="Clayton Craft <craftyguy@postmarketos.org>"
 pkgname=systemd
 pkgver=261_rc3
 _pkgver="${pkgver/_/-}"
 # pkgrel must match systemd-stage0!
-pkgrel=1
+pkgrel=2
 pkgdesc="System and service manager"
 url="https://github.com/systemd/systemd"
 # armhf: no linux-stable
@@ -45,6 +52,7 @@ makedepends="
 	elfutils
 	glib-dev
 	gperf
+	grep
 	kmod-dev
 	libapparmor-dev
 	libbz2
@@ -156,10 +164,53 @@ subpackages="
 	$pkgname-zsh-completion
 	"
 
-source="$pkgname-$pkgver.tar.gz::https://github.com/systemd/systemd/archive/refs/tags/v$_pkgver.tar.gz
+builddir=${_upstream_srcdir:-"$srcdir/$pkgname-$_pkgver"}
+_meson_builddir=${_meson_builddir:-build}
+
+if [ "${_systemd_upstream:-}" = 1 ]; then
+	makedepends="
+		$makedepends
+		libarchive-dev
+		py3-pefile
+		py3-pytest
+		tpm2-tss-dev
+		tpm2-tss-esys
+		tpm2-tss-rc
+		tpm2-tss-tcti-device
+		zlib-dev
+		"
+
+	depends="
+		$depends
+		libarchive
+		tpm2-tss-esys
+		tpm2-tss-mu
+		tpm2-tss-rc
+		tpm2-tss-tcti-device
+		zlib
+		"
+
+	subpackages="
+		$subpackages
+		$pkgname-boot
+		$pkgname-tests
+		$pkgname-ukify
+		"
+
+	_meson_extra_configure_options="
+		$_meson_extra_configure_options
+		-Dinstall-tests=true
+		-Dukify=enabled
+		"
+else
+	# The source tar ball is of course only necessary when we are _not_ in upstream.
+	source="$pkgname-$pkgver.tar.gz::https://github.com/systemd/systemd/archive/refs/tags/v$_pkgver.tar.gz"
+fi
+
+source="
+	$source
 	wired.network
 	"
-builddir="$srcdir/$pkgname-$_pkgver"
 
 _bashcomp="usr/share/bash-completion/completions"
 _zshcomp="usr/share/zsh/site-functions"
@@ -222,7 +273,6 @@ build() {
 		-Dinitrd=true \
 		-Dhibernate=false \
 		-Dselinux=disabled \
-		-Dsysvinit-path="" \
 		-Dukify=disabled \
 		\
 		-Dhomed=disabled \
@@ -250,16 +300,17 @@ build() {
 		-Ddns-servers="9.9.9.10#dns10.quad9.net 149.112.112.10#dns10.quad9.net 2620:fe::10#dns10.quad9.net 2620:fe::fe:10#dns10.quad9.net" \
 		-Dntp-servers="0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org 4.pool.ntp.org" \
 		\
-		-Dbpf-framework=disabled\
+		-Dbpf-framework=disabled \
 		-Dvmlinux-h=provided \
 		-Dvmlinux-h-path="$(find /usr/src -path "/usr/src/linux-headers-*-stable/vmlinux.h" | sort -V | tail -n1)" \
-		build .
-	meson compile ${JOBS:+-j ${JOBS}} -C build
+		$_meson_extra_configure_options \
+		$_meson_builddir .
+	meson compile ${JOBS:+-j ${JOBS}} -C $_meson_builddir
 }
 
 check() {
 	case "$CARCH" in
-	x86_64) meson test -C build ;;
+	x86_64) meson test --print-errorlogs --quiet --no-stdsplit -C $_meson_builddir ;;
 	*)
 		echo "*** NOTE: Skipping tests for archs that might use pmb:crossdirect/qemu-user ***" ;;
 	esac
@@ -275,8 +326,7 @@ package() {
 		!openrc
 		"
 
-	DESTDIR="$pkgdir" meson install --no-rebuild -C build
-
+	DESTDIR="$pkgdir" meson install --no-rebuild -C $_meson_builddir
 
 	# NOTE: Uncomment to print dlopened dependencies and crash the build:
 	# _dump_dlopen_metadata "$pkgdir" | _extract_sonames | _resolve_packages; exit 1
@@ -287,12 +337,14 @@ package() {
 		echo 'disable *' > "$pkgdir"/usr/lib/systemd/"$type"-preset/99-default.preset
 	done
 
-	# initramfs hardcodes /sbin/init
-	mkdir -p "$pkgdir"/sbin
-	ln -sf "../usr/lib/systemd/systemd" "$pkgdir"/sbin/init
+	if [ "${_systemd_upstream:-}" != 1 ]; then
+		# initramfs hardcodes /sbin/init
+		mkdir -p "$pkgdir"/sbin
+		ln -sf "../usr/lib/systemd/systemd" "$pkgdir"/sbin/init
 
-	# this stuff is packaged in Alpine aports under "systemd-boot"
-	rm -rf "$pkgdir"/usr/lib/systemd/boot
+		# this stuff is packaged in Alpine aports under "systemd-boot"
+		rm -rf "$pkgdir"/usr/lib/systemd/boot
+	fi
 }
 
 udevd() {
@@ -316,11 +368,16 @@ udevd() {
 	amove usr/lib/udev
 
 	# Install symlinks to be more like eudev
-	# FIXME: After usr merge, convert these into relative symlinks to support
-	# installing this package into an arbitrary directory
-	mkdir -p "$subpkgdir"/sbin "$subpkgdir"/bin
-	ln -sf /usr/lib/systemd/systemd-udevd "$subpkgdir"/sbin/udevd
-	ln -sf /usr/lib/systemd/systemd-udevd "$subpkgdir"/bin/udevadm
+	if [ "${_systemd_upstream:-}" = 1 ]; then
+		mkdir -p "$subpkgdir"/usr/sbin
+		ln -sf ../bin/udevadm "$subpkgdir"/usr/sbin/udevd
+	else
+		# FIXME: After usr merge, convert these into relative symlinks to support
+		# installing this package into an arbitrary directory
+		mkdir -p "$subpkgdir"/sbin "$subpkgdir"/bin
+		ln -sf /usr/lib/systemd/systemd-udevd "$subpkgdir"/sbin/udevd
+		ln -sf /usr/lib/systemd/systemd-udevd "$subpkgdir"/bin/udevadm
+	fi
 }
 
 udevd_bcomp() {
@@ -420,7 +477,7 @@ logind() {
 		$pkgname=$pkgver-r$pkgrel
 		dbus
 		shadow
-	"
+		"
 
 	provides="elogind"
 	provider_priority=100
@@ -448,7 +505,6 @@ logind_zcomp() {
 
 journald() {
 	pkgdesc="systemd Journal"
-	# is a dependency of systemd
 
 	amove usr/bin/journalctl
 	amove usr/lib/systemd/system/sockets.target.wants/systemd-journal*
@@ -485,6 +541,39 @@ libs() {
 	provides="systemd-stage0-libs=$pkgver-r$pkgrel"
 
 	default_libs
+}
+
+boot() {
+	pkgdesc="systemd's EFI boot manager."
+	provides="efistub"
+	provider_priority=200
+
+	amove usr/lib/systemd/boot/efi/addonx64.efi.stub
+	amove usr/lib/systemd/boot/efi/linuxx64.efi.stub
+	amove usr/lib/systemd/boot/efi/systemd-bootx64.efi
+}
+
+tests() {
+	depends="$pkgname"
+
+	amove usr/lib/systemd/tests
+}
+
+ukify() {
+	pkgdesc="Create unified kernel images (UKIs)."
+	provides="ukify"
+	provider_priority=200
+	depends="
+		binutils
+		py3-cryptography
+		py3-pefile
+		py3-zstandard
+		python3
+		"
+
+	amove usr/bin/ukify
+	amove usr/lib/kernel/install.d/60-ukify.install
+	amove usr/lib/systemd/ukify
 }
 
 # Scan for dlopened dependencies
