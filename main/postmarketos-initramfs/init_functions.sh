@@ -400,11 +400,41 @@ mount_subpartitions() {
 				SUBPARTITION_DEV="$partition"
 				# shellcheck disable=SC2086
 				SUBPARTITION_LOOP="$(losetup $losetup_args "$partition")"
+
+				# Fallback for kernels that do not support --direct-io=on or
+				# --sector-size (e.g. kernels older than 4.x)
+				if [ -z "$SUBPARTITION_LOOP" ]; then
+					local kernel_major
+					kernel_major="$(uname -r | cut -d. -f1)"
+					if [ "$kernel_major" -lt 4 ]; then
+						SUBPARTITION_LOOP="$(losetup --show -Pf "$partition")"
+					fi
+				fi
 				if [ -z "$SUBPARTITION_LOOP" ]; then
 					echo "WARNING: failed to create loop device for $partition"
 					SUBPARTITION_DEV=""
 					continue
 				fi
+				# Fallback for kernels where -P does not create partition nodes
+				# due to sector size mismatch (e.g. 4K sector devices on kernels
+				# older than 4.x)
+				if ! ls "${SUBPARTITION_LOOP}p"* > /dev/null 2>&1; then
+					local kernel_major
+					kernel_major="$(uname -r | cut -d. -f1)"
+					if [ "$kernel_major" -lt 4 ]; then
+						local sec_size part1_start part2_start loop_boot loop_root
+						sec_size="$(fdisk -l "$partition" | awk '/Logical sector/{print $4}')"
+						part1_start="$(fdisk -l "$partition" | awk '/^ +1 /{print $2}')"
+						part2_start="$(fdisk -l "$partition" | awk '/^ +2 /{print $2}')"
+						if [ -n "$sec_size" ] && [ -n "$part1_start" ] && [ -n "$part2_start" ]; then
+							loop_boot="$(losetup --show -f -o "$((part1_start * sec_size))" "$partition")"
+							loop_root="$(losetup --show -f -o "$((part2_start * sec_size))" "$partition")"
+							[ -n "$loop_boot" ] && ln -sf "$loop_boot" "${SUBPARTITION_LOOP}p1"
+							[ -n "$loop_root" ] && ln -sf "$loop_root" "${SUBPARTITION_LOOP}p2"
+						fi
+					fi
+				fi
+
 				# Ensure that this was the *correct* subpartition
 				# Some devices have mmc partitions that appear to have
 				# subpartitions, but aren't our subpartition.
