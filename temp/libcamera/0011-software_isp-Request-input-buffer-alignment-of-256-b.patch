@@ -1,0 +1,167 @@
+From fb3c773db4d6c2d9fcf9e3d017ae761622c1e144 Mon Sep 17 00:00:00 2001
+From: Robert Mader <robert.mader@collabora.com>
+Date: Tue, 26 May 2026 18:16:26 +0200
+Subject: [PATCH 11/11] software_isp: Request input buffer alignment of 256
+ bytes
+
+When using the GPU-ISP. This should increase the chances that input
+buffers can be imported and directly be used by the GPU as stride
+requirements are the most common reason for import fails.
+
+Notes:
+ - 256 is already used for output buffers and known to work across
+   most hardware. Unfortunately there is no API to query the optimal
+   value from the GL driver.
+ - The V4L2 API does not require drivers to honor stride request, thus
+   we log those cases.
+
+Signed-off-by: Robert Mader <robert.mader@collabora.com>
+---
+ .../libcamera/internal/software_isp/software_isp.h  |  1 +
+ src/libcamera/pipeline/simple/simple.cpp            | 12 ++++++++++++
+ src/libcamera/software_isp/debayer.cpp              |  8 ++++++++
+ src/libcamera/software_isp/debayer.h                |  1 +
+ src/libcamera/software_isp/debayer_egl.cpp          |  9 +++++++++
+ src/libcamera/software_isp/debayer_egl.h            |  1 +
+ src/libcamera/software_isp/software_isp.cpp         | 13 +++++++++++++
+ 7 files changed, 45 insertions(+)
+
+diff --git a/include/libcamera/internal/software_isp/software_isp.h b/include/libcamera/internal/software_isp/software_isp.h
+index 585e0d6d9..8649094dd 100644
+--- a/include/libcamera/internal/software_isp/software_isp.h
++++ b/include/libcamera/internal/software_isp/software_isp.h
+@@ -62,6 +62,7 @@ public:
+ 
+ 	std::tuple<unsigned int, unsigned int>
+ 	strideAndFrameSize(const PixelFormat &outputFormat, const Size &size);
++	uint32_t getPreferredInputStride(const PixelFormat &inputFormat, const Size &size);
+ 
+ 	int configure(const StreamConfiguration &inputCfg,
+ 		      const std::vector<std::reference_wrapper<const StreamConfiguration>> &outputCfgs,
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 1daee387e..68ae25f22 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1540,6 +1540,11 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
+ 	captureFormat.fourcc = videoFormat;
+ 	captureFormat.size = pipeConfig->captureSize;
+ 
++	uint32_t requested_bpl = 0;
++	if (data->swIsp_)
++		requested_bpl = data->swIsp_->getPreferredInputStride(videoFormat.toPixelFormat(), pipeConfig->captureSize);
++	captureFormat.planes[0].bpl = requested_bpl;
++
+ 	ret = video->setFormat(&captureFormat);
+ 	if (ret)
+ 		return ret;
+@@ -1559,6 +1564,13 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
+ 		return -EINVAL;
+ 	}
+ 
++	if (requested_bpl && captureFormat.planes[0].bpl != requested_bpl) {
++		LOG(SimplePipeline, Info)
++			<< "Input buffer stride ignored by the driver. "
++			<< "Requested " << requested_bpl
++			<< ", got " << captureFormat.planes[0].bpl;
++	}
++
+ 	/* Configure the converter if needed. */
+ 	std::vector<std::reference_wrapper<const StreamConfiguration>> outputCfgs;
+ 	data->useConversion_ = config->needConversion();
+diff --git a/src/libcamera/software_isp/debayer.cpp b/src/libcamera/software_isp/debayer.cpp
+index 2d7abfb83..befed51df 100644
+--- a/src/libcamera/software_isp/debayer.cpp
++++ b/src/libcamera/software_isp/debayer.cpp
+@@ -103,6 +103,14 @@ Debayer::~Debayer()
+  * there is no valid output config
+  */
+ 
++/**
++ * \fn uint32_t Debayer::getPreferredInputStride(const PixelFormat &inputFormat, const Size &size)
++ * Get the preferred input stride in bytes for the given input format and size
++ * \param[in] inputFormat The input format
++ * \param[in] size The input size (width and height in pixels)
++ * \return The preferred input stride in bytes or 0 if there is no preference
++ */
++
+ /**
+  * \fn void Debayer::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output, DebayerParams params)
+  * \brief Process the bayer data into the requested format
+diff --git a/src/libcamera/software_isp/debayer.h b/src/libcamera/software_isp/debayer.h
+index a2a17ec18..ddb4988a8 100644
+--- a/src/libcamera/software_isp/debayer.h
++++ b/src/libcamera/software_isp/debayer.h
+@@ -46,6 +46,7 @@ public:
+ 
+ 	virtual std::tuple<unsigned int, unsigned int>
+ 	strideAndFrameSize(const PixelFormat &outputFormat, const Size &size) = 0;
++	virtual uint32_t getPreferredInputStride([[maybe_unused]] const PixelFormat &inputFormat, [[maybe_unused]] const Size &size) { return 0; }
+ 
+ 	virtual void process(uint32_t frame, FrameBuffer *input, FrameBuffer *output, const DebayerParams &params) = 0;
+ 	virtual int start() { return 0; }
+diff --git a/src/libcamera/software_isp/debayer_egl.cpp b/src/libcamera/software_isp/debayer_egl.cpp
+index af21ede45..bc9428124 100644
+--- a/src/libcamera/software_isp/debayer_egl.cpp
++++ b/src/libcamera/software_isp/debayer_egl.cpp
+@@ -18,6 +18,9 @@
+ 
+ #include <libcamera/formats.h>
+ 
++#include "libcamera/internal/formats.h"
++#include "libcamera/internal/framebuffer.h"
++
+ #include "../glsl_shaders.h"
+ 
+ namespace libcamera {
+@@ -373,6 +376,12 @@ DebayerEGL::strideAndFrameSize(const PixelFormat &outputFormat, const Size &size
+ 	return std::make_tuple(stride, stride * size.height);
+ }
+ 
++uint32_t DebayerEGL::getPreferredInputStride(const PixelFormat &inputFormat, const Size &size)
++{
++	const PixelFormatInfo &info = PixelFormatInfo::info(inputFormat);
++	return info.stride(size.width, 0, 256);
++}
++
+ void DebayerEGL::setShaderVariableValues(const DebayerParams &params)
+ {
+ 	/*
+diff --git a/src/libcamera/software_isp/debayer_egl.h b/src/libcamera/software_isp/debayer_egl.h
+index f2a127b0d..d275c956d 100644
+--- a/src/libcamera/software_isp/debayer_egl.h
++++ b/src/libcamera/software_isp/debayer_egl.h
+@@ -51,6 +51,7 @@ public:
+ 
+ 	std::vector<PixelFormat> formats(PixelFormat input) override;
+ 	std::tuple<unsigned int, unsigned int> strideAndFrameSize(const PixelFormat &outputFormat, const Size &size) override;
++	uint32_t getPreferredInputStride(const PixelFormat &inputFormat, const Size &size) override;
+ 
+ 	void process(uint32_t frame, FrameBuffer *input, FrameBuffer *output, const DebayerParams &params) override;
+ 	int start() override;
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index d227bd8e3..8b46cebab 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -253,6 +253,19 @@ SoftwareIsp::strideAndFrameSize(const PixelFormat &outputFormat, const Size &siz
+ 	return debayer_->strideAndFrameSize(outputFormat, size);
+ }
+ 
++/**
++ * Get the preferred input stride in bytes for the given input format and size
++ * \param[in] inputFormat The input format
++ * \param[in] size The input size (width and height in pixels)
++ * \return The preferred input stride in bytes
++ */
++uint32_t SoftwareIsp::getPreferredInputStride(const PixelFormat &inputFormat, const Size &size)
++{
++	ASSERT(debayer_);
++
++	return debayer_->getPreferredInputStride(inputFormat, size);
++}
++
+ /**
+  * \brief Configure the SoftwareIsp object according to the passed in parameters
+  * \param[in] inputCfg The input configuration
+-- 
+2.54.0
+
